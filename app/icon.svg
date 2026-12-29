@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#1f85a0"/>
+  <rect x="196" y="196" width="632" height="632" rx="26" fill="#d5eef5"/>
+  <path fill="none" stroke="#a9d3e0" stroke-width="5" d="M301 196V828M407 196V828M512 196V828M617 196V828M723 196V828M196 301H828M196 407H828M196 512H828M196 617H828M196 723H828"/>
+  <!-- the first shape Offcut's driver cut -->
+  <g transform="translate(26 26)">
+    <path fill="#0f4456" opacity="0.28" d="M238 494C300 370 470 330 628 470C668 420 722 388 762 396C784 402 772 440 752 494C772 548 784 586 762 592C722 600 668 568 628 518C470 658 300 618 238 494Z"/>
+  </g>
+  <path fill="#ffffff" stroke="#e0533a" stroke-width="16" stroke-linejoin="round" d="M238 494C300 370 470 330 628 470C668 420 722 388 762 396C784 402 772 440 752 494C772 548 784 586 762 592C722 600 668 568 628 518C470 658 300 618 238 494Z"/>
+  <circle cx="338" cy="466" r="17" fill="#e0533a"/>
+  <path fill="none" stroke="#e0533a" stroke-width="13" stroke-linecap="round" d="M418 420C446 464 446 524 418 568"/>
+</svg>

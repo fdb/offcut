@@ -1,0 +1,4 @@
+# Copy to device.toml (gitignored) and fill in the values.
+port = "/dev/cu.usbmodemXXXXXXXXXXX"
+# The model key: 32 bytes, written as 64 characters, 0 to 9 and a to f. Not included.
+aux2 = ""

@@ -1,0 +1,20 @@
+[package]
+name = "offcut"
+version = "0.2.0"
+edition = "2024"
+description = "Desktop app that sends drawings to a cutting machine"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+offcut-driver = { path = ".." }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["code-editor"] }
+
+serde = { version = "1", features = ["derive"] }
+tiny-skia = "0.12"
+toml = "0.8"
+
+[lints.rust]
+unsafe_code = "forbid"
