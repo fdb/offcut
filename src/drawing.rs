@@ -8,7 +8,9 @@ use std::path::Path;
 use usvg::tiny_skia_path::{PathSegment, Point as SvgPoint};
 
 /// SVG pixels per inch.
-const DPI: f32 = 96.0;
+const PIXELS: f32 = 96.0;
+/// Illustrator writes its points as if they were pixels.
+const POINTS: f32 = 72.0;
 /// Largest distance between a curve and its straight pieces, 0.025 mm, for a
 /// drawing as large as the mat.
 const TOLERANCE: f32 = 0.001;
@@ -96,11 +98,12 @@ impl Drawing {
         )
         .context("this is not a valid SVG file")?;
         let mut paths = vec![];
+        let per_inch = units_per_inch(source);
         let page = tree.root().abs_bounding_box();
-        let size = page.map_or(0.0, |p| p.width().max(p.height())) / DPI;
+        let size = page.map_or(0.0, |p| p.width().max(p.height())) / per_inch;
         // Fine enough to still be smooth when the drawing is made as large as the mat.
         let tolerance = TOLERANCE * (size / MAT_INCHES).clamp(1e-3, 1.0);
-        collect(tree.root(), tolerance, &mut paths);
+        collect(tree.root(), 1.0 / per_inch, tolerance, &mut paths);
         let skipped = skipped(source);
         ensure!(
             !paths.is_empty(),
@@ -159,12 +162,14 @@ pub fn place(paths: &[Vec<Point>], placement: &Placement) -> Vec<Vec<Point>> {
     paths
 }
 
-fn collect(group: &usvg::Group, tolerance: f32, out: &mut Vec<Vec<Point>>) {
+/// `scale` turns the units of the file into inches.
+fn collect(group: &usvg::Group, scale: f32, tolerance: f32, out: &mut Vec<Vec<Point>>) {
     for node in group.children() {
         match node {
-            usvg::Node::Group(group) => collect(group, tolerance, out),
+            usvg::Node::Group(group) => collect(group, scale, tolerance, out),
             usvg::Node::Path(path) if path.is_visible() => {
-                if let Some(data) = path.data().clone().transform(path.abs_transform()) {
+                let to_inches = path.abs_transform().post_scale(scale, scale);
+                if let Some(data) = path.data().clone().transform(to_inches) {
                     flatten(data.segments(), tolerance, out);
                 }
             }
@@ -220,10 +225,7 @@ fn finish(line: &mut Vec<Point>, out: &mut Vec<Vec<Point>>) {
 }
 
 fn push(line: &mut Vec<Point>, p: SvgPoint) {
-    let p = Point {
-        x: p.x / DPI,
-        y: p.y / DPI,
-    };
+    let p = Point { x: p.x, y: p.y };
     if line.last() != Some(&p) {
         line.push(p);
     }
@@ -232,7 +234,7 @@ fn push(line: &mut Vec<Point>, p: SvgPoint) {
 /// Wang's formula gives the number of pieces that stays within the tolerance.
 fn cubic([a, b, c, d]: [SvgPoint; 4], tolerance: f32, line: &mut Vec<Point>) {
     let bend = |p: SvgPoint, q: SvgPoint, r: SvgPoint| {
-        (p.x - 2.0 * q.x + r.x).hypot(p.y - 2.0 * q.y + r.y) / DPI
+        (p.x - 2.0 * q.x + r.x).hypot(p.y - 2.0 * q.y + r.y)
     };
     let worst = bend(a, b, c).max(bend(b, c, d));
     let pieces = (0.75 * worst / tolerance).sqrt().ceil().max(1.0) as usize;
@@ -249,6 +251,32 @@ fn cubic([a, b, c, d]: [SvgPoint; 4], tolerance: f32, line: &mut Vec<Point>) {
                 y: mix(a.y, b.y, c.y, d.y),
             },
         );
+    }
+}
+
+/// A file that gives its size in millimetres or inches is taken at its word.
+fn units_per_inch(source: &str) -> f32 {
+    let Ok(document) = usvg::roxmltree::Document::parse(source) else {
+        return PIXELS;
+    };
+    let real_size = ["width", "height"].iter().any(|side| {
+        let value = document
+            .root_element()
+            .attribute(*side)
+            .unwrap_or("")
+            .trim();
+        ["mm", "cm", "in", "pt", "pc"]
+            .iter()
+            .any(|unit| value.ends_with(unit))
+    });
+    let illustrator = document.descendants().filter(|n| n.is_comment()).any(|n| {
+        n.text()
+            .is_some_and(|t| t.contains("Generator: Adobe Illustrator"))
+    });
+    if illustrator && !real_size {
+        POINTS
+    } else {
+        PIXELS
     }
 }
 
@@ -292,6 +320,29 @@ mod tests {
         assert_eq!(path.len(), 5);
         assert!(near(path[0], 1.25, 0.5) && near(path[2], 1.75, 1.5));
         assert_eq!(path[0], path[4]);
+    }
+
+    #[test]
+    fn an_illustrator_file_without_a_real_size_is_in_points() {
+        const MADE_BY: &str = "<!-- Generator: Adobe Illustrator 31.0.0, SVG Export Plug-In -->";
+        let width = |before: &str, size: &str, inside: &str| {
+            let source = format!(
+                r#"{before}<svg xmlns="http://www.w3.org/2000/svg" {size} viewBox="0 0 288 288">{inside}<rect x="72" y="72" width="144" height="72"/></svg>"#
+            );
+            let drawing = Drawing::from_svg(&source).unwrap();
+            Bounds::of(&drawing.paths).unwrap().width()
+        };
+        let same = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+        same(width("", "", MADE_BY), 2.0);
+        // Older versions put the comment first and write the size in pixels.
+        same(width(MADE_BY, r#"width="288px" height="288px""#, ""), 2.0);
+        // A real size wins, and other programs mean pixels.
+        same(width("", r#"width="4in" height="4in""#, MADE_BY), 2.0);
+        same(
+            width("", r#"width="101.6mm" height="101.6mm""#, MADE_BY),
+            2.0,
+        );
+        same(width("", "", ""), 1.5);
     }
 
     #[test]
