@@ -11,6 +11,7 @@ pub mod job;
 pub mod knife;
 pub mod link;
 pub mod path;
+mod pdf;
 pub mod plan;
 pub mod pressure;
 pub mod replay;

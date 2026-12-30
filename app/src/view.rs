@@ -3,13 +3,14 @@
 use crate::mat;
 use crate::run::Job;
 use crate::settings::{Settings, Tool};
-use crate::state::{App, Dialog, Editor, Field, Machine, Sheet, Usb};
+use crate::state::{App, Clipboard, Dialog, Editor, Field, Machine, Sheet, Usb};
 use offcut_driver::calibration::{self, OFFSETS, OVERLAPS, PASSES, PRESSURES, ROWS};
 use offcut_driver::job::{Outcome, Stage};
 use offcut_driver::pressure;
 use offcut_driver::virtual_machine::Button as Press;
 use rune::{
-    Cx, El, FileDialogOptions, ScrollSpec, TextStyle, Tx, col, el, oklch, row, spacer, text,
+    ClipboardContent, Cx, El, FileDialogOptions, ScrollSpec, TextStyle, Tx, col, el, oklch, row,
+    spacer, text,
 };
 use rune_kit::{
     Button, ButtonVariant, Callout, CodeEditor, ControlSize, Kit, NumberField, NumberFieldState,
@@ -87,6 +88,26 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let mut layer = vec![];
     dialogs(s, k, &mut layer);
     rune_kit::root(body, layer)
+        .on_paste_content(paste)
+        .on_window_focus(|s: &mut App, focused, tx| {
+            // Otherwise a number that was typed before would take the next paste.
+            if focused && s.editor.is_none() && !s.asks_key() {
+                tx.blur();
+            }
+        })
+}
+
+/// Collects the forms that the clipboard has, one after the other.
+fn paste(s: &mut App, content: &ClipboardContent, tx: &mut Tx) {
+    if !s.can_paste() {
+        return;
+    }
+    let text = content.text().to_string();
+    tx.read_clipboard_format("com.adobe.pdf", |_: &mut App, pdf, tx| {
+        tx.read_clipboard_format("image/svg+xml", |s: &mut App, svg, _| {
+            s.paste(&Clipboard { pdf, svg, text });
+        });
+    });
 }
 
 pub fn open_dialog(tx: &mut Tx) {
@@ -136,7 +157,7 @@ fn welcome(s: &App, k: &Kit) -> El {
     let words = if s.drop {
         "Drop to open"
     } else {
-        "Drop an SVG or G-code file here"
+        "Drop an SVG or G-code file, or paste a shape"
     };
     let mut card = col()
         .key("welcome")
@@ -790,7 +811,7 @@ fn machine(s: &App, k: &Kit) -> El {
                     ),
             );
     }
-    if s.usb == Usb::NoKey || s.changing_key {
+    if s.asks_key() {
         return out.child(key_form(s, k));
     }
     out.child(note(

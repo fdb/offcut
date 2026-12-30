@@ -82,6 +82,10 @@ through and stays clean.
 G-code with a live preview, and following the job. It starts with a
 simulated machine, so it needs no real one.
 
+A shape copied in a drawing program such as Illustrator opens with Cmd-V, at its real
+size. It is read from the PDF on the clipboard, or from SVG if there is no PDF. Like
+opening a file, pasting replaces the drawing that was there.
+
 ```bash
 scripts/dev.sh                      # develop
 scripts/dev.sh --snap out.png --scene more --theme dark
@@ -128,6 +132,8 @@ nothing about a real machine; `tests/holdout.rs` is the evidence for that.
   is down while Z is below zero. In a file that never goes below zero, `M3` or `M4`
   puts it down for `G1 G2 G3`. A word that could change the cut is an error.
 - SVG: outlines only. Text and pictures are left out, and the app says so.
+  A file without a size in millimetres or inches is read at 96 units per inch, or at 72
+  if a comment in it says that Illustrator made it.
 - The blade correction (`src/knife.rs`) is tested with a simulated blade and
   against a recorded path. It ran on
   a real machine; the best offset was not read from paper yet.
