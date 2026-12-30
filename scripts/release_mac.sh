@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds target/Offcut.app for Apple silicon and Intel, and a zip of it.
+# Builds target/Offcut.app for Apple silicon, and a zip of it. The app has no Developer ID
+# signature yet; scripts/sign_mac.sh adds one.
 # With --install the app also goes to ~/Applications.
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,7 +14,7 @@ esac
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml)
 app=target/Offcut.app
-zip=target/Offcut-$version-mac.zip
+zip=target/Offcut-$version-mac-arm64.zip
 
 # The same version as LSMinimumSystemVersion below.
 export MACOSX_DEPLOYMENT_TARGET=13.0
@@ -21,14 +22,12 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' \
   "--remap-path-prefix=$HOME=/home" "--remap-path-prefix=$PWD=/offcut")
 export CARGO_ENCODED_RUSTFLAGS
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-cargo build --release --locked -p offcut \
-  --target aarch64-apple-darwin --target x86_64-apple-darwin
+rustup target add aarch64-apple-darwin
+cargo build --release --locked -p offcut --target aarch64-apple-darwin
 
 rm -rf "$app" "$zip"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-lipo -create -output "$app/Contents/MacOS/offcut" \
-  target/aarch64-apple-darwin/release/offcut target/x86_64-apple-darwin/release/offcut
+cp target/aarch64-apple-darwin/release/offcut "$app/Contents/MacOS/offcut"
 strip -x "$app/Contents/MacOS/offcut"
 cp app/Offcut.icns "$app/Contents/Resources/Offcut.icns"
 cp LICENSE "$app/Contents/Resources/LICENSE"

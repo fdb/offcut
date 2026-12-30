@@ -90,8 +90,20 @@ scripts/release_mac.sh --install    # and copy the app to ~/Applications
 ```
 
 `dev.sh` keeps its settings and model key in `target/dev-data`, apart from the installed
-app. The release runs on Apple silicon and Intel. It is not notarised, so macOS blocks a
-downloaded copy until the user allows it under Privacy & Security.
+app. A build from `release_mac.sh` runs on Apple silicon only and is not notarised, so macOS
+blocks a copy of it on another Mac until the user allows it under Privacy & Security.
+
+### Releases
+
+`.github/workflows/release.yml` tests, builds, signs and notarises the app, and puts the zip
+in a GitHub release. The version comes from `app/Cargo.toml`, so raise it there first, and in
+`Cargo.lock`. Then do one of these:
+
+- Push a tag with that version, such as `v0.2.0`. Another version stops the run.
+- Run the Release workflow by hand on `main`. It makes the tag itself. Without "Publish" it
+  only builds and signs, and keeps the zip with the run.
+
+The signing keys are secrets in the `release` environment. `scripts/sign_mac.sh` lists them.
 
 `--snap` only works in a debug build. `app/Offcut.icns` is made from `app/icon.svg`.
 
