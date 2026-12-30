@@ -6,7 +6,7 @@ use offcut::view::view;
 use offcut_driver::drawing::Drawing;
 use offcut_driver::gcode::Origin;
 use offcut_driver::job::Outcome;
-use rune::{Env, Runtime, TextEdit, Tx};
+use rune::{ClipboardOffer, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -198,6 +198,90 @@ fn a_file_that_cannot_be_opened_keeps_the_current_drawing() {
     app.open(Path::new("missing.svg"));
     assert!(app.error.is_some());
     assert_eq!(app.sheet.unwrap().name, "snowflake.svg");
+}
+
+/// Copies `offer` in another program and presses Cmd-V.
+fn copy_and_paste(rt: &mut Runtime<App>, offer: ClipboardOffer) {
+    rt.window_focus(false);
+    rt.frame(0.02);
+    let clipboard = rune::clipboard::memory();
+    clipboard.set_offer(offer);
+    rt.use_clipboard(&clipboard);
+    rt.window_focus(true);
+    rt.frame(0.02);
+    let mods = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    let key = Key::Command('v');
+    rt.key(KeyEvent { key, mods });
+    for _ in 0..6 {
+        rt.frame(0.02);
+    }
+}
+
+/// A square inch, and the same as an SVG that is half as large.
+const PDF: &str = "%PDF-1.4
+1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
+2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 72 72]/Contents 4 0 R>> endobj
+4 0 obj <</Length 15>> stream
+0 0 72 72 re f
+endstream endobj
+trailer <</Root 1 0 R>>
+%%EOF";
+const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="0.5in" height="0.5in"><path d="M0 0H48V48H0Z"/></svg>"#;
+
+#[test]
+fn a_copied_shape_opens_in_the_middle_at_its_real_size() {
+    let pdf = || ClipboardOffer::new().mime("com.adobe.pdf", PDF);
+    let offers = [
+        (pdf(), 1.0),
+        (pdf().text(SVG), 1.0),
+        (ClipboardOffer::new().mime("image/svg+xml", SVG), 0.5),
+        (ClipboardOffer::new().text(SVG), 0.5),
+    ];
+    for (offer, size) in offers {
+        let mut rt = window(empty());
+        copy_and_paste(&mut rt, offer);
+        let app = &rt.state;
+        assert_eq!(app.error, None);
+        let sheet = app.sheet.as_ref().unwrap();
+        assert!((sheet.size[0] - size).abs() < 1e-4 && (sheet.size[1] - size).abs() < 1e-4);
+        let middle = sheet.placement.at.x + size / 2.0;
+        assert!((middle - app.material()[0] / 2.0).abs() < 1e-4);
+        assert!(app.can_start() && !app.can_undo());
+    }
+}
+
+#[test]
+fn a_shape_can_be_pasted_after_typing_a_number() {
+    let mut rt = window(with_example());
+    click(&mut rt, "width");
+    rt.paste("50");
+    rt.frame(0.02);
+    copy_and_paste(&mut rt, ClipboardOffer::new().text(SVG));
+    assert_eq!(rt.state.sheet.as_ref().unwrap().name, "Pasted shape");
+}
+
+#[test]
+fn pasting_something_else_keeps_the_drawing_and_says_why() {
+    let mut rt = window(with_example());
+    copy_and_paste(&mut rt, ClipboardOffer::new().text("a shopping list"));
+    assert!(rt.state.error.as_ref().unwrap().contains("no shape"));
+    copy_and_paste(&mut rt, ClipboardOffer::new().text("<svg"));
+    assert!(rt.state.error.as_ref().unwrap().contains("Could not paste"));
+    assert_eq!(rt.state.sheet.as_ref().unwrap().name, "snowflake.svg");
+}
+
+#[test]
+fn pasting_does_not_throw_away_gcode_that_is_being_written() {
+    let mut rt = window(empty());
+    rt.update(|s, _| s.write_gcode());
+    rt.frame(0.02);
+    copy_and_paste(&mut rt, ClipboardOffer::new().text(SVG));
+    assert!(rt.state.editor.is_some());
+    assert_ne!(rt.state.sheet.as_ref().unwrap().name, "Pasted shape");
 }
 
 fn write(app: &mut App, text: &str) {

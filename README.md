@@ -82,6 +82,10 @@ through and stays clean.
 G-code with a live preview, and following the job. It starts with a
 simulated machine, so it needs no real one.
 
+A shape copied in a drawing program such as Illustrator opens with Cmd-V, at its real
+size. It is read from the PDF on the clipboard, or from SVG if there is no PDF. Like
+opening a file, pasting replaces the drawing that was there.
+
 ```bash
 scripts/dev.sh                      # develop
 scripts/dev.sh --snap out.png --scene more --theme dark

@@ -237,6 +237,14 @@ fn length(line: &[Point]) -> f32 {
         .sum()
 }
 
+/// What another program copied. The same shape can be here in more than one form.
+#[derive(Default)]
+pub struct Clipboard {
+    pub pdf: Option<Vec<u8>>,
+    pub svg: Option<Vec<u8>>,
+    pub text: String,
+}
+
 /// The G-code that is being written.
 pub struct Editor {
     pub text: TextEdit,
@@ -451,9 +459,43 @@ impl App {
 
     pub fn open_example(&mut self) {
         let drawing = Drawing::from_svg(SNOWFLAKE).expect("the example is valid");
-        self.set_drawing("snowflake.svg".into(), drawing);
+        self.open_centered("snowflake.svg", drawing);
+    }
+
+    fn open_centered(&mut self, name: &str, drawing: Drawing) {
+        self.set_drawing(name.into(), drawing);
         self.center();
         self.sheet.iter_mut().for_each(|s| s.undo.clear());
+    }
+
+    /// Not while G-code is being written, which would be lost.
+    pub fn can_paste(&self) -> bool {
+        !self.busy() && self.editor.is_none()
+    }
+
+    /// Opens a copied shape in the middle of the material.
+    pub fn paste(&mut self, copied: &Clipboard) {
+        if !self.can_paste() {
+            return;
+        }
+        // A PDF comes first because its units have a fixed size.
+        let pdf = copied.pdf.as_deref().map(Drawing::from_pdf);
+        let text = copied
+            .text
+            .contains("<svg")
+            .then_some(copied.text.as_bytes());
+        let svg = [copied.svg.as_deref(), text].into_iter().flatten();
+        let svg = svg.map(|svg| Drawing::from_svg(&String::from_utf8_lossy(svg)));
+        let mut why = None;
+        for drawing in pdf.into_iter().chain(svg) {
+            match drawing {
+                Ok(drawing) => return self.open_centered("Pasted shape", drawing),
+                Err(e) => why = why.or(Some(format!("Could not paste: {e:#}."))),
+            }
+        }
+        self.error = Some(why.unwrap_or_else(|| {
+            "There is no shape to paste. Copy one in your drawing program first.".into()
+        }));
     }
 
     pub fn open_test_sheet(&mut self) {
@@ -938,6 +980,11 @@ impl App {
         }
         self.key = Some(key);
         Ok(())
+    }
+
+    /// Whether the field for the model key is on screen.
+    pub fn asks_key(&self) -> bool {
+        self.settings.machine == Machine::Usb && (self.usb == Usb::NoKey || self.changing_key)
     }
 
     pub fn change_key(&mut self) {
