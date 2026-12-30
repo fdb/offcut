@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    branches: [claude/project-thread-wgg1q4] # Temporary: try the signing before the merge.
   workflow_dispatch:
     inputs:
       publish:
