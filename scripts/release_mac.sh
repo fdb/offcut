@@ -36,7 +36,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Offcut</string>
-<key>CFBundleIdentifier</key><string>local.offcut</string>
+<key>CFBundleIdentifier</key><string>com.enigmeta.offcut</string>
 <key>CFBundleExecutable</key><string>offcut</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
@@ -56,12 +56,12 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleTypeName</key><string>G-code</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSHandlerRank</key><string>Alternate</string>
-<key>LSItemContentTypes</key><array><string>local.offcut.gcode</string></array>
+<key>LSItemContentTypes</key><array><string>com.enigmeta.offcut.gcode</string></array>
 </dict>
 </array>
 <key>UTImportedTypeDeclarations</key><array>
 <dict>
-<key>UTTypeIdentifier</key><string>local.offcut.gcode</string>
+<key>UTTypeIdentifier</key><string>com.enigmeta.offcut.gcode</string>
 <key>UTTypeDescription</key><string>G-code</string>
 <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
 <key>UTTypeTagSpecification</key><dict>
