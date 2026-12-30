@@ -3,7 +3,9 @@
 use crate::gcode::{self, Origin};
 use crate::job::MAT_INCHES;
 use crate::path::Point;
+use crate::pdf;
 use anyhow::{ensure, Context, Result};
+use std::collections::HashSet;
 use std::path::Path;
 use usvg::tiny_skia_path::{PathSegment, Point as SvgPoint};
 
@@ -101,10 +103,27 @@ impl Drawing {
         let per_inch = units_per_inch(source);
         let page = tree.root().abs_bounding_box();
         let size = page.map_or(0.0, |p| p.width().max(p.height())) / per_inch;
-        // Fine enough to still be smooth when the drawing is made as large as the mat.
-        let tolerance = TOLERANCE * (size / MAT_INCHES).clamp(1e-3, 1.0);
-        collect(tree.root(), 1.0 / per_inch, tolerance, &mut paths);
-        let skipped = skipped(source);
+        collect(tree.root(), 1.0 / per_inch, tolerance(size), &mut paths);
+        Self::with_lines(paths, skipped(source))
+    }
+
+    /// Follows the outline of every visible shape on the first page.
+    pub fn from_pdf(data: &[u8]) -> Result<Self> {
+        let outlines = pdf::read(data)?;
+        let tolerance = tolerance(outlines.size());
+        let mut paths = vec![];
+        for path in outlines.segments() {
+            flatten(path.into_iter(), tolerance, &mut paths);
+        }
+        // A shape with a fill and a stroke is in the PDF twice.
+        let mut seen = HashSet::new();
+        paths.retain(|line| seen.insert(either_way(line)));
+        let kinds = [(outlines.text, "text"), (outlines.pictures, "pictures")];
+        let skipped = kinds.into_iter().filter(|k| k.0).map(|k| k.1).collect();
+        Self::with_lines(paths, skipped)
+    }
+
+    fn with_lines(paths: Vec<Vec<Point>>, skipped: Vec<&'static str>) -> Result<Self> {
         ensure!(
             !paths.is_empty(),
             if skipped.is_empty() {
@@ -130,6 +149,20 @@ impl Drawing {
     pub fn placed(&self, placement: &Placement) -> Vec<Vec<Point>> {
         place(&self.paths, placement)
     }
+}
+
+/// Fine enough to still be smooth when a drawing of this size is made as large as the mat.
+fn tolerance(size: f32) -> f32 {
+    TOLERANCE * (size / MAT_INCHES).clamp(1e-3, 1.0)
+}
+
+/// The same for a line and for that line drawn from its other end.
+fn either_way(line: &[Point]) -> Vec<(i32, i32)> {
+    const STEPS: f32 = 10_000.0;
+    let step = |p: &Point| ((p.x * STEPS).round() as i32, (p.y * STEPS).round() as i32);
+    let there: Vec<_> = line.iter().map(step).collect();
+    let back = there.iter().rev().copied().collect();
+    there.min(back)
 }
 
 pub fn place(paths: &[Vec<Point>], placement: &Placement) -> Vec<Vec<Point>> {
@@ -379,6 +412,72 @@ mod tests {
         let error = Drawing::from_svg(&svg("<text>Hi</text>")).unwrap_err();
         assert!(error.to_string().contains("only text"));
         assert!(Drawing::from_svg("not svg").is_err());
+    }
+
+    /// A page of 144 by 72 points. The reader finds the objects without a table.
+    fn pdf(body: &str) -> Vec<u8> {
+        let length = body.len();
+        format!(
+            "%PDF-1.4
+1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
+2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 144 72]/Contents 4 0 R/Resources<<
+/Shading<</S 5 0 R>>/Font<</F 6 0 R>>/XObject<</I 7 0 R>>>>>> endobj
+4 0 obj <</Length {length}>> stream
+{body}
+endstream endobj
+5 0 obj <</ShadingType 2/ColorSpace/DeviceGray/Coords[0 0 144 0]/Extend[true true]
+/Function<</FunctionType 2/Domain[0 1]/N 1/C0[0]/C1[1]>>>> endobj
+6 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj
+7 0 obj <</Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8/Length 1>> stream
+x
+endstream endobj
+trailer <</Root 1 0 R>>
+%%EOF"
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_pdf_has_its_real_size_and_the_right_way_up() {
+        let drawing = Drawing::from_pdf(&pdf("q 1 0 0 1 36 0 cm 0 36 72 18 re f Q")).unwrap();
+        let b = Bounds::of(&drawing.paths).unwrap();
+        assert!(near(b.min, 0.5, 0.25) && near(b.max, 1.5, 0.5), "{b:?}");
+        assert!(drawing.skipped.is_empty());
+    }
+
+    #[test]
+    fn a_shape_with_a_fill_and_a_stroke_is_one_line() {
+        let both = "0 0 m 40 0 l 40 30 l h B";
+        let apart = "0 0 m 40 0 l 40 30 l h f 0 0 m 40 0 l 40 30 l h S";
+        for body in [both, apart] {
+            assert_eq!(Drawing::from_pdf(&pdf(body)).unwrap().paths.len(), 1);
+        }
+        let hole = "0 0 40 30 re 10 10 20 10 re f*";
+        assert_eq!(Drawing::from_pdf(&pdf(hole)).unwrap().paths.len(), 2);
+    }
+
+    #[test]
+    fn a_clip_is_left_out_unless_a_gradient_fills_it() {
+        let clipped = "0 0 144 72 re W n 0 0 m 40 0 l 40 30 l h f";
+        let gradient = "0 0 144 72 re W n q 0 0 m 40 0 l 40 30 l h W n /S sh Q";
+        for body in [clipped, gradient] {
+            let paths = Drawing::from_pdf(&pdf(body)).unwrap().paths;
+            assert_eq!(paths.len(), 1, "{body}");
+            assert_eq!(paths[0].len(), 4, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_pdf_names_what_cannot_be_drawn() {
+        let text = "BT /F 12 Tf (Hi) Tj ET";
+        let mixed = format!("{text} q 9 0 0 9 0 0 cm /I Do Q 0 0 m 40 0 l S");
+        let drawing = Drawing::from_pdf(&pdf(&mixed)).unwrap();
+        assert_eq!(drawing.skipped, ["text", "pictures"]);
+        assert_eq!(drawing.paths.len(), 1);
+        let error = Drawing::from_pdf(&pdf(text)).unwrap_err();
+        assert!(error.to_string().contains("only text"));
+        assert!(Drawing::from_pdf(b"not a pdf").is_err());
     }
 
     #[test]
