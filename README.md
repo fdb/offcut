@@ -107,6 +107,10 @@ in a GitHub release. The version comes from `app/Cargo.toml`, so raise it there 
 - Run the Release workflow by hand on `main`. It makes the tag itself. Without "Publish" it
   only builds and signs, and keeps the zip with the run.
 
+`.github/workflows/build.yml` tests and builds every pull request and every push to `main`.
+The runs on `main` also fill the cache that makes a release fast, so let the one for your
+last commit end before you push a tag.
+
 The signing keys are secrets in the `release` environment. `scripts/sign_mac.sh` lists them.
 
 `--snap` only works in a debug build. `app/Offcut.icns` is made from `app/icon.svg`.
