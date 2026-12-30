@@ -1,0 +1,56 @@
+# Temporary: says what is wrong with the signing keys, without showing them.
+name: Check the signing keys
+on:
+  push:
+    branches: [claude/project-thread-wgg1q4]
+permissions: {}
+jobs:
+  keys:
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 10
+    steps:
+      - name: Check
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        shell: bash
+        run: |
+          set +e
+          umask 077
+          cd "$RUNNER_TEMP" || exit 1
+          openssl=$(brew --prefix openssl@3)/bin/openssl
+          "$openssl" version
+          say() { if "${@:2}" >/dev/null 2>&1; then echo "yes  $1"; else echo "no   $1"; fi; }
+          printf '%s' "$DEVELOPER_ID_P12_BASE64" | base64 -D > id.p12
+          say "p12: base64 decodes to something" test -s id.p12
+          say "p12: is a DER container" "$openssl" asn1parse -inform DER -in id.p12
+          p=$DEVELOPER_ID_P12_PASSWORD
+          say "password: has space or line end around it" test "$p" != "$(printf '%s' "$p" | tr -d '\r\n' | sed 's/^ *//; s/ *$//')"
+          PLAIN=$p
+          TRIMMED=$(printf '%s' "$p" | tr -d '\r\n' | sed 's/^ *//; s/ *$//')
+          EMPTY=
+          export PLAIN TRIMMED EMPTY
+          for v in PLAIN TRIMMED EMPTY; do
+            say "password $v: opens the p12" "$openssl" pkcs12 -legacy -in id.p12 -noout -passin "env:$v"
+            if "$openssl" pkcs12 -legacy -in id.p12 -noout -passin "env:$v" 2>/dev/null; then
+              "$openssl" pkcs12 -legacy -in id.p12 -noout -info -passin "env:$v" 2>&1 | grep -E '^(MAC|PKCS7|Shrouded|Certificate bag)'
+              "$openssl" pkcs12 -legacy -in id.p12 -nokeys -clcerts -passin "env:$v" 2>/dev/null > cert.pem
+              "$openssl" x509 -in cert.pem -noout -subject > subject.txt
+              say "certificate: Developer ID Application" grep -q "Developer ID Application" subject.txt
+              say "certificate: team matches" grep -qF "$APPLE_TEAM_ID" subject.txt
+              say "certificate: still valid" "$openssl" x509 -in cert.pem -noout -checkend 0
+              break
+            fi
+          done
+          case "$ASC_KEY_P8" in
+            *"BEGIN PRIVATE KEY"*) printf '%s\n' "$ASC_KEY_P8" > key.p8 ;;
+            *) printf '%s' "$ASC_KEY_P8" | base64 -D > key.p8 ;;
+          esac
+          say "API key: is a private key" "$openssl" pkey -in key.p8 -noout
+          say "API key: Apple accepts it" xcrun notarytool history --key key.p8 --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID"
+          rm -f id.p12 key.p8 cert.pem subject.txt
