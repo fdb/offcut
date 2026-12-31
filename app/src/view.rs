@@ -534,8 +534,17 @@ fn cut(s: &App, k: &Kit) -> El {
                     number("offset", "Blade offset", "mm", &s.blade_offset, Field::BladeOffset, |s| &mut s.blade_offset, k),
                     number("overlap", "Overlap", "mm", &s.overlap, Field::Overlap, |s| &mut s.overlap, k),
                 ))
+                .child(row().w_full().child(number(
+                    "overcut",
+                    "Cut past sharp points",
+                    "mm",
+                    &s.overcut,
+                    Field::Overcut,
+                    |s| &mut s.overcut,
+                    k,
+                )))
                 .child(note(
-                    "The offset is how far the tip trails the middle of the blade. The overlap closes shapes by cutting past their start.",
+                    "The offset is how far the tip trails the middle of the blade. The overlap closes shapes by cutting past their start. If sharp points stay attached, cut further past them.",
                     k,
                 ));
         }

@@ -9,6 +9,10 @@ pub const BLADE_OFFSET: f32 = 0.4 / 25.4;
 /// How far a closed shape is cut past its start. The recordings have 0.4 mm. The
 /// blade can point anywhere when it comes down, and needs 1 mm to fall in line.
 pub const OVERLAP: f32 = 1.0 / 25.4;
+/// How far the blade cuts past a sharp point where it lifts. In card, cuts that ended
+/// in the point itself stopped about 0.2 to 0.5 mm before it and held the piece. This
+/// was measured from a photo of one triangle, about 10 mm wide.
+pub const OVERCUT: f32 = 0.7 / 25.4;
 
 /// Below this turn, in radians, one point is enough to go around a corner.
 const SMOOTH: f32 = 0.2;
@@ -73,8 +77,9 @@ pub fn follow(
 
 /// Cuts a line into parts that each end in a sharp point, where the blade would
 /// have to turn around. In a point the paper is almost loose, and turning tears it.
-/// The parts start on a side, because there the paper still holds.
-pub fn into_points(path: &[Point], overlap: f32) -> Vec<Vec<Point>> {
+/// The parts start on a side, because there the paper still holds. Each one goes
+/// `overcut` past its point, so that the two cuts cross.
+pub fn into_points(path: &[Point], overlap: f32, overcut: f32) -> Vec<Vec<Point>> {
     let closed = is_closed(path);
     let mut line: Vec<Point> = Vec::with_capacity(path.len());
     for p in path {
@@ -82,7 +87,7 @@ pub fn into_points(path: &[Point], overlap: f32) -> Vec<Vec<Point>> {
             line.push(*p);
         }
     }
-    let mut points = sharp_points(&line, closed);
+    let mut points = corners(&line, closed, SHARP);
     if points.is_empty() {
         return vec![path.to_vec()];
     }
@@ -116,13 +121,74 @@ pub fn into_points(path: &[Point], overlap: f32) -> Vec<Vec<Point>> {
         last.reverse();
         out.push(last);
     }
+    out.iter_mut().for_each(|part| go_past(part, overcut));
     out
 }
 
-/// Where the direction changes by more than `SHARP` within `NEAR` on both sides.
-fn sharp_points(line: &[Point], closed: bool) -> Vec<usize> {
-    const SHARP: f32 = 110.0;
-    const NEAR: f32 = 0.5 / 25.4;
+/// Continues a line straight on after its end.
+fn go_past(line: &mut Vec<Point>, length: f32) {
+    let n = line.len();
+    if n < 2 || length <= SAME {
+        return;
+    }
+    let (from, to) = (line[n - 2], line[n - 1]);
+    let step = distance(from, to);
+    if step > SAME {
+        line.push(Point {
+            x: to.x + (to.x - from.x) / step * length,
+            y: to.y + (to.y - from.y) / step * length,
+        });
+    }
+}
+
+/// Lets a closed line that starts in a corner start on a side instead. The blade
+/// comes down and lifts there, and in a corner that can leave a piece attached.
+pub fn start_on_a_side(path: &[Point]) -> Vec<Point> {
+    let mut line = path.to_vec();
+    line.dedup_by(|b, a| distance(*a, *b) <= SAME);
+    if !is_closed(path) || line.len() < 3 {
+        return path.to_vec();
+    }
+    let found = corners(&line, true, BEND);
+    if !found
+        .iter()
+        .any(|i| distance(line[*i], line[0]) <= 2.0 * NEAR)
+    {
+        return path.to_vec();
+    }
+    // Start in a corner, so that every side is one piece of the line.
+    line.pop();
+    let first = found[0];
+    line.rotate_left(first);
+    line.push(line[0]);
+    let mut ends: Vec<usize> = found.iter().map(|i| i - first).collect();
+    ends.push(line.len() - 1);
+    let mut best = (0.0, 0);
+    for pair in ends.windows(2) {
+        let side = length(&line[pair[0]..=pair[1]]);
+        if side > best.0 {
+            best = (side, pair[0]);
+        }
+    }
+    let (side, from) = best;
+    let half = cut_off(&line[from..], side / 2.0);
+    let middle = half[half.len() - 1];
+    let next = from + half.len() - 1;
+    let mut out = vec![middle];
+    out.extend_from_slice(&line[next..]);
+    out.extend_from_slice(&line[1..next]);
+    out.push(middle);
+    out
+}
+
+/// In degrees. From here the blade lifts in a point instead of turning.
+const SHARP: f32 = 110.0;
+/// In degrees. From here a closed line does not start in a corner.
+const BEND: f32 = 30.0;
+const NEAR: f32 = 0.5 / 25.4;
+
+/// Where the direction changes by more than `least` within `NEAR` on both sides.
+fn corners(line: &[Point], closed: bool, least: f32) -> Vec<usize> {
     let n = if closed { line.len() - 1 } else { line.len() };
     // The nearest point of the line that is far enough away.
     let look = |i: usize, forward: bool| {
@@ -144,7 +210,7 @@ fn sharp_points(line: &[Point], closed: bool) -> Vec<usize> {
             let (from, to) = ((b.x - a.x, b.y - a.y), (c.x - b.x, c.y - b.y));
             let turn = (from.0 * to.1 - from.1 * to.0).atan2(from.0 * to.0 + from.1 * to.1);
             let degrees = turn.abs().to_degrees();
-            (degrees > SHARP).then_some((degrees, i))
+            (degrees > least).then_some((degrees, i))
         })
         .collect();
     found.sort_by(|a, b| b.0.total_cmp(&a.0));

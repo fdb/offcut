@@ -4,9 +4,11 @@
 #[allow(dead_code)]
 mod blade;
 
-use blade::{at, distance, errors, off, Blade};
+use blade::{at, distance, errors, off, walk, Blade};
 use offcut_driver::drawing::Drawing;
-use offcut_driver::knife::{compensate, follow, into_points, BLADE_OFFSET, OVERLAP};
+use offcut_driver::knife::{
+    compensate, follow, into_points, start_on_a_side, BLADE_OFFSET, OVERCUT, OVERLAP,
+};
 use offcut_driver::path::Point;
 
 /// 0.1 mm.
@@ -141,7 +143,7 @@ fn sharp_points_are_cut_from_both_sides() {
         ("circle", circle, 1),
         ("square", square.to_vec(), 1),
     ] {
-        let cuts = into_points(&line, OVERLAP);
+        let cuts = into_points(&line, OVERLAP, 0.0);
         assert_eq!(cuts.len(), parts, "{name}");
         // The blade comes in the wrong way around and has to turn at the start.
         let mut blade = Blade {
@@ -212,9 +214,65 @@ fn a_line_without_sharp_points_is_left_as_it_is() {
     let bent = vec![at(1.0, 1.0), at(2.0, 1.0), at(2.0, 2.0)];
     let there_and_back = vec![at(1.0, 1.0), at(2.0, 1.0), at(1.0, 1.0)];
     for line in [straight, bent] {
-        assert_eq!(into_points(&line, OVERLAP), std::slice::from_ref(&line));
+        assert_eq!(
+            into_points(&line, OVERLAP, 0.0),
+            std::slice::from_ref(&line)
+        );
     }
-    for part in into_points(&there_and_back, OVERLAP) {
+    for part in into_points(&there_and_back, OVERLAP, 0.0) {
         assert!(part.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
     }
+}
+
+/// A blade that stops short of where it is sent, as it does in card, must still cut
+/// the point loose.
+#[test]
+fn cuts_cross_in_a_sharp_point_when_the_blade_stops_short() {
+    const SHORT: f32 = 0.5 / 25.4;
+    let mm = |x: f32, y: f32| at(3.0 + x / 25.4, 3.0 + y / 25.4);
+    // The triangle in the photo, about 10 mm wide.
+    let triangle = [(0., 11.), (4.8, 0.), (10., 11.4), (0., 11.)].map(|p| mm(p.0, p.1));
+    let left_in = |overcut: f32| {
+        let mut cut = vec![];
+        for part in into_points(&triangle, OVERLAP, overcut) {
+            let (from, to) = (part[part.len() - 2], part[part.len() - 1]);
+            let t = SHORT / distance(from, to);
+            let mut short = part.clone();
+            short.pop();
+            short.push(at(to.x + (from.x - to.x) * t, to.y + (from.y - to.y) * t));
+            cut.push(short);
+        }
+        let gap = |p: &Point| cut.iter().map(|c| off(*p, c)).fold(f32::MAX, f32::min);
+        triangle.iter().map(gap).fold(0.0, f32::max)
+    };
+    assert!(left_in(0.0) > 0.9 * SHORT);
+    assert!(left_in(OVERCUT) < 0.001 / 25.4);
+}
+
+#[test]
+fn a_closed_line_starts_on_a_side() {
+    let square = [(1., 1.), (2., 1.), (2., 3.), (1., 3.), (1., 1.)].map(|p| at(p.0, p.1));
+    let moved = start_on_a_side(&square);
+    let expected = [(2., 2.), (2., 3.), (1., 3.), (1., 1.), (2., 1.), (2., 2.)];
+    assert_eq!(moved, expected.map(|p| at(p.0, p.1)));
+
+    // One corner, with a curve around the rest.
+    let mut drop = vec![at(2.0, 1.0)];
+    drop.extend((0..=40).map(|i| {
+        let (sin, cos) = (-30.0 + 6.0 * i as f32).to_radians().sin_cos();
+        at(2.0 + 0.2 * cos, 1.4 + 0.2 * sin)
+    }));
+    drop.push(drop[0]);
+    let moved = start_on_a_side(&drop);
+    assert!(distance(moved[0], drop[0]) > 0.4);
+    assert_eq!(moved[0], moved[moved.len() - 1]);
+    let (stray, missed) = errors(&drop, &walk(&moved));
+    assert!(stray < 0.0005 && missed < 0.0005, "{stray} {missed}");
+
+    // These have nothing to gain.
+    let open = square[..4].to_vec();
+    assert_eq!(start_on_a_side(&open), open);
+    let from_a_side = [(1.5, 1.), (2., 1.), (2., 3.), (1., 3.), (1., 1.), (1.5, 1.)];
+    let from_a_side = from_a_side.map(|p| at(p.0, p.1));
+    assert_eq!(start_on_a_side(&from_a_side), from_a_side);
 }

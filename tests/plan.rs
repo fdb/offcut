@@ -1,6 +1,6 @@
 //! Order, passes and strokes of large jobs.
 
-use offcut_driver::knife::{BLADE_OFFSET, OVERLAP};
+use offcut_driver::knife::{BLADE_OFFSET, OVERCUT, OVERLAP};
 use offcut_driver::path::{Point, MAX_STROKE_RECORDS};
 use offcut_driver::plan::{order, plan, travel, Settings};
 use std::time::{Duration, Instant};
@@ -113,6 +113,7 @@ fn a_blade_changes_the_path_and_a_pen_does_not() {
     settings.blade = Some(offcut_driver::plan::Blade {
         offset: BLADE_OFFSET,
         overlap: OVERLAP,
+        overcut: OVERCUT,
         lift_at_points: false,
     });
     assert!(plan(&paths, &settings)[0].path.len() > paths[0].len());
@@ -120,7 +121,10 @@ fn a_blade_changes_the_path_and_a_pen_does_not() {
 
 #[test]
 fn a_drawing_as_large_as_the_mat_stays_on_it() {
-    for cut in plan(&[square(0.0, 0.0, 12.0)], &Settings::default()) {
+    let at = |x, y| Point { x, y };
+    // Its points are in the corners of the mat, so the blade cannot go past them.
+    let triangle = vec![at(0.0, 0.0), at(12.0, 0.0), at(0.0, 12.0), at(0.0, 0.0)];
+    for cut in plan(&[square(0.0, 0.0, 12.0), triangle], &Settings::default()) {
         let stroke = offcut_driver::path::Stroke::polyline(&cut.path).unwrap();
         stroke.check_inside(12.0, 12.0).unwrap();
     }

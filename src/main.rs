@@ -4,7 +4,7 @@ use offcut_driver::crypto::Profile;
 use offcut_driver::drawing::Drawing;
 use offcut_driver::gcode::Origin;
 use offcut_driver::job::{Event, Session};
-use offcut_driver::knife::{BLADE_OFFSET, OVERLAP};
+use offcut_driver::knife::{BLADE_OFFSET, OVERCUT, OVERLAP};
 use offcut_driver::link::SerialLink;
 use offcut_driver::path::{Point, Stroke};
 use offcut_driver::plan::{order, plan, plan_each, strokes, Blade, Settings};
@@ -58,6 +58,9 @@ struct Drawn {
     /// How far a closed shape is cut past its start, in mm
     #[arg(long, default_value_t = OVERLAP * 25.4, value_parser = up_to::<10>)]
     overlap: f32,
+    /// How far to cut past a sharp point so that the piece comes loose, in mm
+    #[arg(long, default_value_t = OVERCUT * 25.4, value_parser = up_to::<2>)]
+    overcut: f32,
     /// Follow the lines exactly. Without this, the path is corrected for a blade.
     #[arg(long)]
     pen: bool,
@@ -107,6 +110,7 @@ impl Drawn {
             blade: (!self.pen).then_some(Blade {
                 offset: self.blade_offset / 25.4,
                 overlap: self.overlap / 25.4,
+                overcut: self.overcut / 25.4,
                 lift_at_points: !self.turn_at_points,
             }),
         }

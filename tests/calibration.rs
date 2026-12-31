@@ -9,6 +9,7 @@ use offcut_driver::calibration::{
     card, sheet, Vary, MARKS, OFFSETS, OVERLAPS, PASSES, PRESSURES, ROWS,
 };
 use offcut_driver::drawing::Bounds;
+use offcut_driver::knife::OVERCUT;
 use offcut_driver::path::Point;
 use offcut_driver::plan::{plan_each, strokes, Cut, Settings};
 use std::sync::OnceLock;
@@ -116,11 +117,21 @@ fn squares_test_every_overlap_and_number_of_passes() {
 #[test]
 fn everything_else_is_clean_with_the_right_settings() {
     let rest = results(|v| v == Vary::Nothing);
+    let (sheet, cuts) = (sheet(), cuts());
+    let lines: Vec<_> = (0..sheet.len())
+        .filter(|i| sheet[*i].1 == Vary::Nothing)
+        .collect();
     // Nobody knows which way the blade points before the first line.
     for (i, (_, stray, missed)) in rest.iter().enumerate().skip(1) {
-        assert!(stray.max(*missed) < 0.15, "{i}: {stray} {missed}");
+        // Lines that lift in a sharp point are cut past it on purpose.
+        let lifts = cuts.iter().filter(|c| c.line == lines[i]).count() > 1;
+        let past = if lifts { OVERCUT * MM } else { 0.0 };
+        assert!(
+            *missed < 0.15 && *stray < 0.15 + past,
+            "{i}: {stray} {missed}"
+        );
     }
-    strokes(&cuts()).unwrap();
+    strokes(&cuts).unwrap();
 }
 
 /// If the blade turns by itself while it is up, a short overlap leaves a gap.

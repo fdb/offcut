@@ -67,6 +67,7 @@ pub enum Field {
     Speed,
     BladeOffset,
     Overlap,
+    Overcut,
     MaterialWidth,
     MaterialHeight,
 }
@@ -272,6 +273,7 @@ pub struct App {
     pub speed: NumberFieldState,
     pub blade_offset: NumberFieldState,
     pub overlap: NumberFieldState,
+    pub overcut: NumberFieldState,
     pub material_width: NumberFieldState,
     pub material_height: NumberFieldState,
     pub haste: f32,
@@ -310,6 +312,7 @@ impl Default for App {
             speed: empty(),
             blade_offset: empty(),
             overlap: empty(),
+            overcut: empty(),
             material_width: empty(),
             material_height: empty(),
             haste: 1.0,
@@ -656,6 +659,7 @@ impl App {
         self.speed.set_value(Some(f64::from(s.speed)));
         self.blade_offset.set_value(round(s.blade_offset, 100.0));
         self.overlap.set_value(round(s.overlap, 10.0));
+        self.overcut.set_value(round(s.overcut, 10.0));
         self.material_width.set_value(round(s.material[0], 10.0));
         self.material_height.set_value(round(s.material[1], 10.0));
         let Some(sheet) = &self.sheet else { return };
@@ -759,6 +763,7 @@ impl App {
             Field::Speed => self.change(|s| s.speed = value.round().clamp(0.0, 100.0) as u8),
             Field::BladeOffset => self.change(|s| s.blade_offset = value),
             Field::Overlap => self.change(|s| s.overlap = value),
+            Field::Overcut => self.change(|s| s.overcut = value),
             Field::MaterialWidth => self.change(|s| s.material[0] = value),
             Field::MaterialHeight => self.change(|s| s.material[1] = value),
             _ => self.place(|sheet, _| {

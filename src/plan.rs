@@ -15,6 +15,8 @@ pub const ROUNDING: f32 = 0.001;
 pub struct Blade {
     pub offset: f32,
     pub overlap: f32,
+    /// How far a cut goes past a sharp point, if the blade lifts there.
+    pub overcut: f32,
     /// Cuts into a sharp point from both sides, and does not turn the blade in it.
     pub lift_at_points: bool,
 }
@@ -34,6 +36,7 @@ impl Default for Settings {
             blade: Some(Blade {
                 offset: knife::BLADE_OFFSET,
                 overlap: knife::OVERLAP,
+                overcut: knife::OVERCUT,
                 lift_at_points: true,
             }),
             passes: 1,
@@ -63,8 +66,15 @@ pub fn plan_each<'a>(lines: impl IntoIterator<Item = (&'a [Point], Settings)>) -
     for (line, (points, settings)) in lines.into_iter().enumerate() {
         for _ in 0..settings.passes.max(1) {
             let parts = match settings.blade {
-                Some(b) if b.lift_at_points => knife::into_points(points, b.overlap),
-                _ => vec![points.to_vec()],
+                Some(b) => {
+                    let line = knife::start_on_a_side(points);
+                    if b.lift_at_points {
+                        knife::into_points(&line, b.overlap, b.overcut)
+                    } else {
+                        vec![line]
+                    }
+                }
+                None => vec![points.to_vec()],
             };
             for part in parts {
                 let mut path = match settings.blade {
@@ -72,7 +82,8 @@ pub fn plan_each<'a>(lines: impl IntoIterator<Item = (&'a [Point], Settings)>) -
                     None => part,
                 };
                 // Next to the edge of the mat the holder would have to go just past it.
-                let reach = settings.blade.map_or(0.0, |b| b.offset) + ROUNDING;
+                let past = |b: Blade| b.offset + if b.lift_at_points { b.overcut } else { 0.0 };
+                let reach = settings.blade.map_or(0.0, past) + ROUNDING;
                 for v in path.iter_mut().flat_map(|p| [&mut p.x, &mut p.y]) {
                     if (-reach..=MAT_INCHES + reach).contains(v) {
                         *v = v.clamp(0.0, MAT_INCHES);
