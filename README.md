@@ -42,6 +42,11 @@ In a point sharper than 70 degrees the blade does not turn, because that tears c
 paper. It cuts into the point from both sides and lifts there, so a star takes 10
 strokes. `--turn-at-points` keeps the blade down, which is faster.
 
+Each of those cuts goes 0.7 mm past the point, so that the two cross and the piece comes
+loose. That leaves a small nick outside the shape. If points stay attached, raise it with
+`--overcut 1`; where shapes are close together, lower it. In Offcut it is "Cut past sharp
+points". A closed shape that starts in a corner is cut from the middle of a side instead.
+
 ## Test sheet
 
 Cut this first from a new material or with another blade. It is 126 x 166 mm and

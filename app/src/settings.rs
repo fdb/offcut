@@ -18,6 +18,7 @@ pub struct Settings {
     pub tool: Tool,
     pub blade_offset: f32,
     pub overlap: f32,
+    pub overcut: f32,
     pub passes: u8,
     /// In grams.
     pub pressure: u16,
@@ -34,12 +35,16 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let Blade {
-            offset, overlap, ..
+            offset,
+            overlap,
+            overcut,
+            ..
         } = plan::Settings::default().blade.expect("a blade");
         Self {
             tool: Tool::Blade,
             blade_offset: offset * MM,
             overlap: overlap * MM,
+            overcut: overcut * MM,
             passes: 1,
             pressure: pressure::PAPER,
             speed: pressure::SPEED,
@@ -77,6 +82,7 @@ impl Settings {
         };
         self.blade_offset = within(self.blade_offset, 0.0, 2.0, whole.blade_offset);
         self.overlap = within(self.overlap, 0.0, 10.0, whole.overlap);
+        self.overcut = within(self.overcut, 0.0, 2.0, whole.overcut);
         self.passes = self.passes.clamp(1, 10);
         let grams = self.tool.range();
         self.pressure = self.pressure.clamp(*grams.start(), *grams.end());
@@ -96,6 +102,7 @@ impl Settings {
             blade: (self.tool == Tool::Blade).then_some(Blade {
                 offset: self.blade_offset / MM,
                 overlap: self.overlap / MM,
+                overcut: self.overcut / MM,
                 lift_at_points: true,
             }),
             passes: self.passes.into(),

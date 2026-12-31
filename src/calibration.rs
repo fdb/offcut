@@ -52,7 +52,11 @@ impl Vary {
     pub fn apply(self, settings: &Settings) -> Settings {
         let mut out = settings.clone();
         match (self, &mut out.blade) {
-            (Self::Offset(mm), Some(blade)) => blade.offset = mm / MM,
+            (Self::Offset(mm), Some(blade)) => {
+                blade.offset = mm / MM;
+                // A cut past the point would hide a wrong offset.
+                blade.overcut = 0.0;
+            }
             (Self::Overlap(mm), Some(blade)) => blade.overlap = mm / MM,
             (Self::Passes(n), _) => out.passes = n,
             (Self::Cell(force, n), _) => {

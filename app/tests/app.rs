@@ -581,6 +581,7 @@ fn the_app_treats_sharp_points_as_the_command_line_does() {
     let ours = Settings::default().plan().blade.unwrap();
     let theirs = offcut_driver::plan::Settings::default().blade.unwrap();
     assert!(ours.lift_at_points && theirs.lift_at_points);
+    assert!((ours.overcut - theirs.overcut).abs() < 1e-6);
 }
 
 /// Made up; the virtual machine has a key of its own.
