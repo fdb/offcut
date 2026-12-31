@@ -47,11 +47,16 @@ fn click(rt: &mut Runtime<App>, key: &str) {
 
 /// Clicks every button that shows up in `keys` until the job has ended.
 fn run_until_end(rt: &mut Runtime<App>, keys: &[&str], check: impl Fn(&Runtime<App>)) {
-    let start = Instant::now();
+    // A slow computer may take long over the whole job, but each step has to come in time.
+    let mut last = (Instant::now(), None);
     while rt.state.busy() {
         let job = rt.state.job.as_ref().unwrap();
+        let step = Some((format!("{:?}", job.stage), job.finished));
+        if last.1 != step {
+            last = (Instant::now(), step);
+        }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            last.0.elapsed() < Duration::from_secs(10),
             "the job hangs at {:?} after {} lines",
             job.stage,
             job.finished

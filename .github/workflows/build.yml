@@ -1,0 +1,50 @@
+# Tests the code and builds the app without a signature. The release workflow uses it too.
+# A tag can only read caches from main, so the runs on main keep the cache for releases fresh.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # Faster to compile, and a smaller cache.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test
+          save-if: ${{ github.ref_type == 'branch' && github.event_name != 'pull_request' }}
+      - run: cargo test --workspace --locked
+
+  app:
+    name: App
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: app
+          save-if: ${{ github.ref_type == 'branch' && github.event_name != 'pull_request' }}
+      - run: scripts/release_mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: target/Offcut-*.zip
+          if-no-files-found: error
+          retention-days: 7
